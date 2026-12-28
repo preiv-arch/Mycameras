@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.text.InputType
 import android.widget.*
@@ -160,8 +161,13 @@ class MainActivity : Activity() {
             .setMessage("Это займёт несколько секунд.")
             .setCancelable(false)
             .show()
+        // Без этой блокировки некоторые телефоны не получают широковещательные ответы камер.
+        val lock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createMulticastLock("cameras")
+        lock.acquire()
         Thread {
             val result = runCatching { Scanner.scan() }
+            lock.release()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 progress.dismiss()

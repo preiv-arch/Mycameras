@@ -2,6 +2,9 @@ package com.example.mycameras
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
 import android.view.WindowManager
 import android.widget.*
 import androidx.media3.common.MediaItem
@@ -14,6 +17,8 @@ import androidx.media3.ui.PlayerView
 /** Одна камера (index >= 0) или сетка всех камер (index = -1). */
 class ViewActivity : Activity() {
     private val players = mutableListOf<ExoPlayer>()
+    private val controls = mutableListOf<Ptz>()
+    private val stops = mutableListOf<() -> Unit>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +70,7 @@ class ViewActivity : Activity() {
         }
         return FrameLayout(this).apply {
             addView(view)
+            addView(swipeArea(camera, label))
             addView(label, FrameLayout.LayoutParams(-2, -2))
             label.setOnClickListener {
                 label.text = camera.name
@@ -73,8 +79,59 @@ class ViewActivity : Activity() {
         }
     }
 
+    /** Прозрачный слой: пока палец ведёт по экрану, камера поворачивается. */
+    private fun swipeArea(camera: Camera, label: TextView): View {
+        val ptz = Ptz(camera) { error ->
+            runOnUiThread { label.text = "${camera.name}: поворот — $error" }
+        }
+        controls.add(ptz)
+        val threshold = 30 * resources.displayMetrics.density
+        var x = 0f
+        var y = 0f
+        var direction: String? = null
+        fun stopMove() {
+            direction?.let { ptz.stop(it); label.text = camera.name }
+            direction = null
+        }
+        stops.add { stopMove() }
+        return View(this).apply {
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { x = event.x; y = event.y }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - x
+                        val dy = event.y - y
+                        if (maxOf(abs(dx), abs(dy)) > threshold) {
+                            val next = if (abs(dx) > abs(dy)) {
+                                if (dx > 0) "DirectionRight" else "DirectionLeft"
+                            } else {
+                                if (dy > 0) "DirectionDown" else "DirectionUp"
+                            }
+                            if (next != direction) {
+                                stopMove()
+                                direction = next
+                                label.text = camera.name + " " +
+                                    mapOf("DirectionRight" to "→", "DirectionLeft" to "←",
+                                        "DirectionUp" to "↑", "DirectionDown" to "↓")[next]
+                                ptz.start(next)
+                            }
+                            x = event.x
+                            y = event.y
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stopMove()
+                }
+                true
+            }
+        }
+    }
+
     override fun onStop() {
         super.onStop()
+        stops.forEach { it() }
+        stops.clear()
+        controls.forEach { it.shutdown() }
+        controls.clear()
         players.forEach { it.release() }
         players.clear()
     }
