@@ -48,7 +48,7 @@ object Scanner {
     }
 
     fun scan(): List<Device> {
-        val answered = broadcast()
+        val answered = broadcast() + Onvif.discover()
         // Адреса телефона в локальной сети (Wi-Fi), без VPN и мобильного интернета.
         val own = NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && (it.name.startsWith("wlan") || it.name.startsWith("eth")) }
@@ -63,7 +63,7 @@ object Scanner {
             }.distinct().map { ip ->
                 Callable {
                     // 34567 — служебный порт камер Xiongmai (iCSee), 554 — RTSP.
-                    val icsee = open(ip, 34567)
+                    val icsee = open(ip, 34567) || open(ip, 8899)
                     if (icsee || open(ip, 554)) Device(ip, icsee) else null
                 }
             }

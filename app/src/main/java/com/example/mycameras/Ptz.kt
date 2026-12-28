@@ -18,8 +18,30 @@ class Ptz(private val camera: Camera, private val onError: (String) -> Unit) {
     private var socket: Socket? = null
     private var session = 0
     private var sequence = 0
+    private var onvif: Onvif? = null
+    private var onvifChecked = false
 
     fun start(direction: String) = queue.execute {
+        // Сначала ONVIF, если камера его не поддерживает — протокол iCSee.
+        if (!onvifChecked) {
+            onvif = Onvif.connect(camera.streamUri().host ?: "", camera.login, camera.password)
+            onvifChecked = true
+        }
+        val standard = onvif
+        if (standard != null) {
+            val (x, y) = when (direction) {
+                "DirectionLeft" -> -0.5 to 0.0
+                "DirectionRight" -> 0.5 to 0.0
+                "DirectionUp" -> 0.0 to 0.5
+                else -> 0.0 to -0.5
+            }
+            try {
+                standard.move(x, y)
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            }
+            return@execute
+        }
         try {
             login()
             move(direction, 65535)
@@ -30,6 +52,13 @@ class Ptz(private val camera: Camera, private val onError: (String) -> Unit) {
     }
 
     fun stop(direction: String) = queue.execute {
+        val standard = onvif
+        if (standard != null) {
+            // Повторяем один раз: без «стоп» камера будет крутиться дальше.
+            runCatching { standard.stop() }.recoverCatching { standard.stop() }
+                .onFailure { onError("не удалось остановить поворот") }
+            return@execute
+        }
         try {
             if (socket == null) login()
             move(direction, -1)
