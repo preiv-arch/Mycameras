@@ -8,7 +8,8 @@ import org.json.JSONObject
 data class Camera(val name: String, val url: String, val login: String, val password: String) {
     /** RTSP-адрес с подставленными логином и паролем. */
     fun streamUri(): Uri {
-        val uri = Uri.parse(url)
+        val uri = Uri.parse(url.replace("{login}", Uri.encode(login))
+            .replace("{password}", Uri.encode(password)))
         if (login.isEmpty()) return uri
         val host = uri.encodedAuthority?.substringAfterLast('@') ?: return uri
         val auth = Uri.encode(login) + ":" + Uri.encode(password) + "@" + host

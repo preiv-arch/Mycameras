@@ -20,7 +20,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
         }
-        root.addView(button("Добавить камеру") { edit(-1) })
+        root.addView(button("Найти камеры") { findCameras() })
+        root.addView(button("Добавить камеру вручную") { edit(-1) })
         root.addView(button("Обзор всех камер") { open(-1) })
         vpnButton = button("") { toggleVpn() }
         root.addView(vpnButton)
@@ -108,8 +109,9 @@ class MainActivity : Activity() {
         startActivity(Intent(this, ViewActivity::class.java).putExtra("index", index))
     }
 
-    private fun edit(index: Int) {
+    private fun edit(index: Int, found: Camera? = null) {
         val old = cameras.getOrNull(index)
+        val initial = old ?: found
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 16, 48, 0)
@@ -121,12 +123,12 @@ class MainActivity : Activity() {
                 setText(value ?: "")
                 form.addView(this)
             }
-        val name = field("Название (например, Двор)", old?.name)
-        val url = field("rtsp://192.168.1.64:554/...", old?.url,
+        val name = field("Название (например, Двор)", initial?.name)
+        val url = field("rtsp://192.168.1.64:554/...", initial?.url,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        val login = field("Логин", old?.login,
+        val login = field("Логин", initial?.login,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val password = field("Пароль", old?.password,
+        val password = field("Пароль", initial?.password,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
 
         val dialog = AlertDialog.Builder(this)
@@ -150,6 +152,45 @@ class MainActivity : Activity() {
             commit()
             shown.dismiss()
         }
+    }
+
+    private fun findCameras() {
+        val progress = AlertDialog.Builder(this)
+            .setTitle("Ищу камеры…")
+            .setMessage("Это займёт несколько секунд.")
+            .setCancelable(false)
+            .show()
+        Thread {
+            val result = runCatching { Scanner.scan() }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                progress.dismiss()
+                showFound(result.getOrDefault(emptyList()))
+            }
+        }.start()
+    }
+
+    private fun showFound(found: List<Scanner.Device>) {
+        if (found.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Камеры не найдены")
+                .setMessage("Проверьте, что телефон в том же Wi-Fi, что и камеры, а доступ извне выключен. " +
+                    "На некоторых камерах RTSP отключён.")
+                .setPositiveButton("Понятно", null)
+                .show()
+            return
+        }
+        val labels = found.map { if (it.icsee) "${it.ip} (похожа на iCSee)" else it.ip }
+        AlertDialog.Builder(this)
+            .setTitle("Найденные устройства")
+            .setItems(labels.toTypedArray()) { _, i ->
+                val device = found[i]
+                val path = if (device.icsee)
+                    "user={login}&password={password}&channel=1&stream=1.sdp?real_stream" else ""
+                edit(-1, Camera("Камера ${cameras.size + 1}", "rtsp://${device.ip}:554/$path", "admin", ""))
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun commit() {
